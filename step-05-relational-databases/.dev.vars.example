@@ -3,3 +3,6 @@
 BETTER_AUTH_URL=http://localhost:8787
 # BETTER_AUTH_SECRET: generate your own, for example: openssl rand -base64 32
 BETTER_AUTH_SECRET=replace-with-a-random-string-of-32-or-more-characters
+# DATABASE_URL: the Neon connection string of the read-only role stockroom_reader (direct, not pooled).
+# In production set it as a secret: npx wrangler secret put DATABASE_URL
+DATABASE_URL=postgresql://stockroom_reader:replace-me@ep-your-endpoint.neon.tech/neondb?sslmode=require

@@ -16,7 +16,7 @@ async function claimsFor(email: string) {
   const org = await env.AUTH_DB.prepare("SELECT organizationId AS id FROM member WHERE userId = ?")
     .bind(account.userId)
     .first<{ id: string }>();
-  return { sub: account.userId, org_id: org!.id, azp: "test-client", scope: "openid notes:read notes:write" };
+  return { sub: account.userId, org_id: org!.id, azp: "test-client", scope: "openid sales:read" };
 }
 
 // Signs with the server's REAL key, so only the claim under test is wrong.
@@ -112,29 +112,24 @@ describe("token validation", () => {
 });
 
 describe("scopes limit what a connection can do", () => {
-  it("a read-only connection can read but not create or delete", async () => {
-    const readOnly = await getToken(await signUp("scope-ro@example.com"), undefined, "openid notes:read");
-    const list = await callTool("list_notes", {}, 1, readOnly);
-    expect(list.body.result.isError).not.toBe(true);
-    const create = await callTool("create_note", { title: "T", body: "B" }, 2, readOnly);
-    expect(create.body.result.isError).toBe(true);
-    expect(create.body.result.content[0].text).toContain("notes:write");
-  });
-
-  it("a connection with no notes scope can use no notes tool or resource", async () => {
+  it("a connection without sales:read can use no tool", async () => {
     const bare = await getToken(await signUp("scope-none@example.com"), undefined, "openid");
     for (const [name, args] of [
-      ["list_notes", {}],
-      ["get_note", { id: "note_000000000000" }],
-      ["create_note", { title: "T", body: "B" }],
-      ["delete_note", { id: "note_000000000000" }],
+      ["describe_schema", {}],
+      ["answer_business_question", { question: "monthly_revenue" }],
+      ["compare_designs", { question: "monthly_revenue" }],
       ["list_company_members", {}],
     ] as const) {
       const r = await callTool(name, args, 1, bare);
       expect(r.body.result.isError, name).toBe(true);
       expect(r.body.result.content[0].text, name).toContain("403 Forbidden");
     }
-    expect((await rpc("resources/list", {}, 2, undefined, bare)).body.error).toBeDefined();
+  });
+
+  it("a connection with sales:read can use the read-only tools", async () => {
+    const token = await getToken(await signUp("scope-ok@example.com"), undefined, "openid sales:read");
+    const r = await callTool("describe_schema", { design: "normalized" }, 1, token);
+    expect(r.body.result.isError, JSON.stringify(r.body)).not.toBe(true);
   });
 });
 

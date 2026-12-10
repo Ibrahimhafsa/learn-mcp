@@ -47,7 +47,7 @@ export function createAuth(env: Env) {
         // for exactly this audience, so a token for another server is refused here.
         resource: `${baseURL}/mcp`,
         // What a client may ask for. Anything else is rejected.
-        scopes: ["openid", "profile", "email", "offline_access", "notes:read", "notes:write"],
+        scopes: ["openid", "profile", "email", "offline_access", "sales:read"],
         // Fallback only: Dynamic Client Registration lets a client that has no
         // metadata document register itself. CIMD (below) is the preferred way.
         allowDynamicClientRegistration: true,

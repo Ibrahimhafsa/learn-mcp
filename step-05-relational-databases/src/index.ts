@@ -1,17 +1,15 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "agents/mcp/server";
 import { createAuth } from "./auth";
-import { setNotifier } from "./notifier";
+import { RequestDb } from "./db";
 import { consentPage, selectCompanyPage, signInPage } from "./pages";
 import { createServer } from "./server";
-import { principalFrom, principalToAuthInfo, resolveTenant } from "./tenant";
+import { callerFrom, callerToAuthInfo, resolveTenant } from "./tenant";
 
 // Created once, when the Worker starts. It holds only the factory and its
 // options, no request data. The factory runs for every request and gets the
 // caller (checked in fetch below) from the authInfo that was passed in.
-const mcp = createMcpHandler((ctx) => createServer(principalFrom(ctx.authInfo)));
-// Tools use this to publish list-changed events on the handler's own bus.
-setNotifier(mcp.notify);
+const mcp = createMcpHandler((ctx) => createServer(callerFrom(ctx.authInfo)));
 
 export default {
   async fetch(request, env, ctx) {
@@ -56,8 +54,22 @@ export default {
         }
         const token = req.headers.get("authorization")?.slice(7) ?? "";
         const clientId = typeof claims.azp === "string" ? claims.azp : "unknown";
-        // 3. Hand the verified caller to the MCP handler. Tools read it from there.
-        return mcp.fetch(req, { authInfo: principalToAuthInfo(token, clientId, tenant.principal) });
+        // 3. Hand the verified caller, and a database connection for this request
+        //    alone, to the MCP handler. Tools read both from there.
+        const db = new RequestDb(env.DATABASE_URL);
+        const response = await mcp.fetch(req, {
+          authInfo: callerToAuthInfo(token, clientId, { principal: tenant.principal, db }),
+        });
+        // 4. Close the connection once the whole response has been sent, without
+        //    making the client wait for it. (Closing earlier could cut off a tool
+        //    that is still running while a streamed answer is open.)
+        if (!response.body) {
+          ctx.waitUntil(db.close());
+          return response;
+        }
+        const { readable, writable } = new TransformStream();
+        ctx.waitUntil(response.body.pipeTo(writable).finally(() => db.close()));
+        return new Response(readable, response);
       }, {
         // Tokens are issued for this exact address (see `resource` in auth.ts), and
         // the 401 challenge points clients at this resource's discovery document.

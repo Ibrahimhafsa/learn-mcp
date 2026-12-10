@@ -80,7 +80,7 @@ export async function addMember(userId: string, orgId: string, role: "admin" | "
 export async function getToken(
   account: Account,
   chooseOrgId?: string,
-  scope = "openid notes:read notes:write",
+  scope = "openid sales:read",
 ): Promise<string> {
   const reg = await postJson("/api/auth/oauth2/register", {
     client_name: "Test client",
@@ -89,7 +89,7 @@ export async function getToken(
     token_endpoint_auth_method: "none",
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
-    scope: "openid notes:read notes:write", // the client may ask for any of these
+    scope: "openid sales:read", // the client may ask for any of these
   });
   if (!reg.ok) throw new Error(`register failed: ${reg.status} ${await reg.text()}`);
   const { client_id } = (await reg.json()) as { client_id: string };

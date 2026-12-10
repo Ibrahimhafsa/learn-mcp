@@ -14,14 +14,8 @@
   // it. Locally, .dev.vars overrides it with http://localhost:8787.
   // BETTER_AUTH_SECRET is not here: set it with `wrangler secret put`.
   "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-05.hafsagenics381.workers.dev" },
-  // This step's own KV namespace, never step 01's or a later step's. Create it
-  // with: npx wrangler kv namespace create learn-mcp-step-05-notes
-  // then replace the placeholder with the id it prints. Local dev and tests use
-  // a local copy and ignore the id; only a deploy needs the real one.
-  "kv_namespaces": [
-    { "binding": "NOTES", "id": "dd265970df1e41b2833b512ad76342be" }
-  ],
-  // This step's own D1 database, used only for sign-in data (users, sessions,
+  // The sales data lives in Neon (reached through the DATABASE_URL secret). This
+  // step's own D1 database is used only for sign-in data (users, sessions,
   // companies, OAuth clients and tokens). Created with:
   //   npx wrangler d1 create learn-mcp-step-05-auth
   "d1_databases": [

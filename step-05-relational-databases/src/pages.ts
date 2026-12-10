@@ -158,7 +158,7 @@ export function consentPage(): Response {
   const LABELS = {
     openid: 'Know who you are', profile: 'See your name', email: 'See your email address',
     offline_access: 'Stay connected until you disconnect it',
-    'notes:read': 'Read your notes', 'notes:write': 'Create and delete your notes',
+    'sales:read': 'Read your company sales data (read only)',
   };
   try {
     const back = new URL(params.get('redirect_uri') || '');

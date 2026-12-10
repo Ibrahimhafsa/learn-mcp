@@ -1,8 +1,9 @@
 import type { AuthInfo } from "@modelcontextprotocol/server";
+import type { RequestDb } from "./db";
 
 // Who is calling, for one request. Built from the VERIFIED token plus a fresh
-// database lookup, never from anything the model or client typed. Tools and
-// resources receive this object and cannot ask for a different company.
+// database lookup, never from anything the model or client typed. Tools receive
+// this object and cannot ask for a different company.
 export type Role = "admin" | "member";
 
 export interface Principal {
@@ -42,19 +43,23 @@ export async function resolveTenant(db: D1Database, claims: TokenClaims): Promis
   return { ok: true, principal: { userId: claims.sub, orgId: claims.org_id, role, scopes } };
 }
 
-export function principalToAuthInfo(token: string, clientId: string, p: Principal): AuthInfo {
-  return { token, clientId, scopes: [], extra: { ...p } };
+// The caller plus this request's own database connection. Tools get one of these.
+export interface Caller {
+  principal: Principal;
+  db: RequestDb;
 }
 
-export function principalFrom(authInfo: AuthInfo | undefined): Principal | undefined {
+export function callerToAuthInfo(token: string, clientId: string, caller: Caller): AuthInfo {
+  // `extra` is passed along in memory for this one request; nothing is serialized.
+  return { token, clientId, scopes: [], extra: { ...caller.principal, db: caller.db } };
+}
+
+export function callerFrom(authInfo: AuthInfo | undefined): Caller | undefined {
   const e = authInfo?.extra;
-  if (!e || typeof e.userId !== "string" || typeof e.orgId !== "string") return undefined;
+  if (!e || typeof e.userId !== "string" || typeof e.orgId !== "string" || !e.db) return undefined;
   const scopes = Array.isArray(e.scopes) ? e.scopes.filter((x): x is string => typeof x === "string") : [];
-  return { userId: e.userId, orgId: e.orgId, role: e.role === "admin" ? "admin" : "member", scopes };
-}
-
-// Every KV key starts with the company and user, built here and nowhere else,
-// so one person's notes can never be addressed with another's prefix.
-export function noteKeyPrefix(p: Principal): string {
-  return `org:${p.orgId}:user:${p.userId}:note:`;
+  return {
+    principal: { userId: e.userId, orgId: e.orgId, role: e.role === "admin" ? "admin" : "member", scopes },
+    db: e.db as RequestDb,
+  };
 }

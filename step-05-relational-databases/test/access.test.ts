@@ -2,16 +2,10 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { callTool } from "./call-tool";
 import { rpc } from "./rpc";
-import { addMember, companyOf, getToken, setRole, signUp, tokenFor } from "./session";
+import { addMember, companyOf, getToken, setRole, signUp } from "./session";
 
 // Who may do what. Every request here carries a REAL access token from the OAuth
 // flow, so the checks are the same ones a deployed server makes.
-
-async function createNote(token: string, title: string) {
-  const r = await callTool("create_note", { title, body: `Secret of ${title}` }, 1, token);
-  expect(r.body.result.isError, JSON.stringify(r.body)).not.toBe(true);
-  return r.body.result.structuredContent.id as string;
-}
 
 describe("/mcp needs a token", () => {
   it("no token: 401 with discovery info in WWW-Authenticate", async () => {
@@ -38,64 +32,6 @@ describe("/mcp needs a token", () => {
     const doc = (await res.json()) as { resource: string; authorization_servers: string[] };
     expect(doc.resource).toBe("http://localhost:8787/mcp");
     expect(doc.authorization_servers.length).toBeGreaterThan(0);
-  });
-});
-
-describe("notes belong to one person", () => {
-  it("a user sees and reads their own note", async () => {
-    const token = await tokenFor("owner@example.com");
-    const id = await createNote(token, "Mine");
-    const got = await callTool("get_note", { id }, 2, token);
-    expect(got.body.result.structuredContent.title).toBe("Mine");
-    const list = await callTool("list_notes", {}, 3, token);
-    expect(list.body.result.structuredContent.notes.map((n: { id: string }) => n.id)).toContain(id);
-  });
-
-  it("a colleague in the SAME company cannot read, list or delete it", async () => {
-    const owner = await signUp("same-owner@example.com");
-    const ownerToken = await getToken(owner);
-    const id = await createNote(ownerToken, "Private to owner");
-
-    // The colleague joins the owner's company, and connects choosing it.
-    const colleague = await signUp("same-colleague@example.com");
-    const orgId = await companyOf(owner.userId);
-    await addMember(colleague.userId, orgId, "member");
-    const colleagueToken = await getToken(colleague, orgId);
-
-    const read = await callTool("get_note", { id }, 1, colleagueToken);
-    expect(read.body.result.isError).toBe(true);
-    expect(JSON.stringify(read.body)).not.toContain("Secret of");
-
-    const list = await callTool("list_notes", {}, 2, colleagueToken);
-    expect(list.body.result.structuredContent.notes).toEqual([]);
-
-    const del = await callTool("delete_note", { id }, 3, colleagueToken);
-    expect(del.body.result.isError).toBe(true);
-
-    const uri = `note://${id}`;
-    const res = await rpc("resources/read", { uri }, 4, uri, colleagueToken);
-    expect(res.body.error, JSON.stringify(res.body)).toBeDefined();
-    const resources = await rpc("resources/list", {}, 5, undefined, colleagueToken);
-    expect(resources.body.result.resources).toEqual([]);
-
-    // And the owner's note is still there.
-    const still = await callTool("get_note", { id }, 6, ownerToken);
-    expect(still.body.result.structuredContent.title).toBe("Private to owner");
-  });
-
-  it("a user in a DIFFERENT company cannot read, list or delete it", async () => {
-    const ownerToken = await tokenFor("other-owner@example.com");
-    const id = await createNote(ownerToken, "Another company's");
-    const strangerToken = await tokenFor("other-stranger@example.com");
-
-    const read = await callTool("get_note", { id }, 1, strangerToken);
-    expect(read.body.result.isError).toBe(true);
-    const list = await callTool("list_notes", {}, 2, strangerToken);
-    expect(list.body.result.structuredContent.notes).toEqual([]);
-    const del = await callTool("delete_note", { id }, 3, strangerToken);
-    expect(del.body.result.isError).toBe(true);
-    const still = await callTool("get_note", { id }, 4, ownerToken);
-    expect(still.body.result.isError).not.toBe(true);
   });
 });
 
