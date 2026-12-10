@@ -1,94 +1,176 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 // Tool names, descriptions and schemas are prompts: the model reads them to
-// decide when to call a tool and what to pass, so they say what and when.
+// decide when to call a tool and what to pass, so they say what and when,
+// and what each tool does NOT do.
+//
+// Notes live in Workers KV (the NOTES binding), never in a variable. Cloudflare
+// may run many copies of this Worker and starts or stops them at will, so a
+// module-level Map would be empty on the next call, or different in each copy.
 
-const greetInput = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100)
-    .describe("The name of the person to greet, for example 'Amina'."),
+const CATEGORIES = ["general", "customer", "supplier", "order"] as const;
+const NOTE_ID = /^note_[a-f0-9]{12}$/;
+const KEY_PREFIX = "note:";
+
+const noteId = z
+  .string()
+  .regex(NOTE_ID, "A note ID looks like 'note_' followed by 12 hex characters.")
+  .describe("The note's ID, as returned by create_note or list_notes, e.g. 'note_3f9a1c07b2de'.");
+
+const category = z.enum(CATEGORIES);
+
+// What list_notes shows: enough to choose a note, never the full text.
+const noteSummary = z.object({
+  id: z.string(),
+  title: z.string(),
+  category,
+  createdAt: z.string().describe("ISO 8601 UTC time the note was created."),
 });
 
-const greetOutput = z.object({ greeting: z.string() });
+const noteFull = noteSummary.extend({ body: z.string() });
 
-const getTimeInput = z.object({
-  timezone: z
+const listNotesInput = z.object({
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .default(20)
+    .describe("How many summaries to return, 1 to 50. Defaults to 20."),
+  cursor: z
     .string()
-    .max(64)
+    .min(1)
+    .max(1024)
     .optional()
+    .describe("The nextCursor from the previous list_notes result, to get the next page. Omit for the first page."),
+});
+
+const listNotesOutput = z.object({
+  notes: z.array(noteSummary),
+  nextCursor: z.string().optional().describe("Pass this as cursor to get the next page. Absent on the last page."),
+});
+
+const getNoteInput = z.object({ id: noteId });
+
+const createNoteInput = z.object({
+  title: z.string().trim().min(1).max(100).describe("A short title, up to 100 characters."),
+  body: z.string().trim().min(1).max(2000).describe("The note text, up to 2000 characters."),
+  category: category
+    .default("general")
     .describe(
-      "An IANA timezone name such as 'Asia/Karachi' or 'America/New_York'. Defaults to 'UTC'.",
+      "What the note is about: 'customer', 'supplier' or 'order' when it clearly belongs to one, otherwise 'general'. Defaults to 'general'.",
     ),
 });
 
-const getTimeOutput = z.object({
-  timezone: z.string(),
-  utc: z.string().describe("The current instant as an ISO 8601 UTC string."),
-  local: z.string().describe("The current date and time in the requested timezone."),
-});
+const createNoteOutput = z.object({ id: z.string(), title: z.string(), category });
+
+const deleteNoteInput = z.object({ id: noteId });
+
+const deleteNoteOutput = z.object({ id: z.string(), deleted: z.literal(true) });
+
+// KV list() hands back this metadata with each key, so list_notes does not
+// have to read every note's full text.
+type NoteMeta = z.infer<typeof noteSummary>;
+
+function errorResult(text: string) {
+  // isError tells the model the call failed; the text says how to recover.
+  return { isError: true as const, content: [{ type: "text" as const, text }] };
+}
+
+function notFound(id: string) {
+  return errorResult(`No note has the ID '${id}'. Call list_notes to see the IDs that exist.`);
+}
 
 export function registerTools(server: McpServer): void {
   server.registerTool(
-    "greet",
+    "list_notes",
     {
-      title: "Greet someone",
+      title: "List notes",
       description:
-        "Returns a friendly greeting for one person. Use it when the user asks to greet or welcome someone by name.",
-      inputSchema: greetInput,
-      outputSchema: greetOutput,
-      annotations: { readOnlyHint: true },
+        "Lists saved notes as short summaries (ID, title, category, created time), one page at a time. Use it to find a note or to see what exists. It does not return note text: call get_note with an ID to read one note. If a result has nextCursor, pass it back as cursor to continue.",
+      inputSchema: listNotesInput,
+      outputSchema: listNotesOutput,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
-    async ({ name }) => {
-      const greeting = `Hello, ${name}! Welcome to Stockroom.`;
+    async ({ limit, cursor }) => {
+      const page = await env.NOTES.list<NoteMeta>({ prefix: KEY_PREFIX, limit, cursor });
+      const notes = page.keys.flatMap((k) => (k.metadata ? [k.metadata] : []));
+      const nextCursor = page.list_complete ? undefined : page.cursor;
+      const text =
+        notes.length === 0
+          ? "No notes yet."
+          : `${notes.length} note(s)${nextCursor ? " (more available, pass nextCursor as cursor)" : ""}:\n` +
+            notes.map((n) => `- ${n.id} [${n.category}] ${n.title}`).join("\n");
       return {
-        content: [{ type: "text", text: greeting }],
-        structuredContent: { greeting },
+        content: [{ type: "text", text }],
+        structuredContent: { notes, ...(nextCursor ? { nextCursor } : {}) },
       };
     },
   );
 
   server.registerTool(
-    "get_time",
+    "get_note",
     {
-      title: "Get the current time",
+      title: "Get a note",
       description:
-        "Returns the current date and time in an IANA timezone (default UTC). Use it when the user asks what time or date it is, here or somewhere else.",
-      inputSchema: getTimeInput,
-      outputSchema: getTimeOutput,
-      annotations: { readOnlyHint: true },
+        "Returns the full text of one note by its ID. Use it after list_notes or create_note, when the user wants to read a specific note. It cannot search by words: if you don't have the ID, call list_notes first.",
+      inputSchema: getNoteInput,
+      outputSchema: noteFull,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
-    async ({ timezone = "UTC" }) => {
-      const now = new Date();
-      let local: string;
-      try {
-        // Intl throws a RangeError for a name it does not know, which is how
-        // we validate against the IANA database without shipping our own list.
-        local = new Intl.DateTimeFormat("en-GB", {
-          timeZone: timezone,
-          dateStyle: "full",
-          timeStyle: "long",
-        }).format(now);
-      } catch {
-        // A recoverable error: isError tells the model the call failed, and the
-        // text says how to fix it so it can retry with a valid name.
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `'${timezone}' is not a valid IANA timezone. Use a name like 'UTC', 'Asia/Karachi' or 'America/New_York', or omit the timezone to get UTC.`,
-            },
-          ],
-        };
-      }
-      const result = { timezone, utc: now.toISOString(), local };
+    async ({ id }) => {
+      const note = await env.NOTES.get<z.infer<typeof noteFull>>(KEY_PREFIX + id, "json");
+      if (!note) return notFound(id);
       return {
-        content: [{ type: "text", text: `${local} (${timezone})` }],
-        structuredContent: result,
+        content: [{ type: "text", text: `${note.title} [${note.category}]\n\n${note.body}` }],
+        structuredContent: note,
+      };
+    },
+  );
+
+  server.registerTool(
+    "create_note",
+    {
+      title: "Create a note",
+      description:
+        "Saves a new note and returns its ID. Use it when the user asks to remember, jot down or save something. It always makes a new note; it cannot edit an existing one, and calling it twice with the same text saves two notes.",
+      inputSchema: createNoteInput,
+      outputSchema: createNoteOutput,
+      // Adds data but removes none; not idempotent, because each call adds a note.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    async ({ title, body, category }) => {
+      const id = `note_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      const meta: NoteMeta = { id, title, category, createdAt: new Date().toISOString() };
+      await env.NOTES.put(KEY_PREFIX + id, JSON.stringify({ ...meta, body }), { metadata: meta });
+      return {
+        content: [{ type: "text", text: `Created note ${id}: ${title}` }],
+        structuredContent: { id, title, category },
+      };
+    },
+  );
+
+  server.registerTool(
+    "delete_note",
+    {
+      title: "Delete a note",
+      description:
+        "Permanently deletes one note by its ID. Use it only when the user asks to delete or remove a specific note; it cannot be undone. If the user didn't give an ID, call list_notes to find it and confirm which note they mean.",
+      inputSchema: deleteNoteInput,
+      outputSchema: deleteNoteOutput,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    },
+    async ({ id }) => {
+      // KV deletes a missing key without complaint, so check first to give the
+      // model a clear error instead of a false "deleted".
+      const exists = await env.NOTES.get(KEY_PREFIX + id);
+      if (exists === null) return notFound(id);
+      await env.NOTES.delete(KEY_PREFIX + id);
+      return {
+        content: [{ type: "text", text: `Deleted note ${id}.` }],
+        structuredContent: { id, deleted: true as const },
       };
     },
   );
