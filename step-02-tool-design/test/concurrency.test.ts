@@ -1,50 +1,10 @@
-import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { callTool } from "./call-tool";
 
 // Stateless-server check: 20 requests in flight at once, each creating a note
 // with its own title. Every note must come back with its own text from KV, and
 // all 20 must be listed. If a reply carried another request's data, or notes
 // were kept in the Worker's memory, this would fail.
-const PROTOCOL_VERSION = "2026-07-28";
-
-async function callTool(name: string, args: Record<string, unknown>, id: number) {
-  const res = await exports.default.fetch("http://example.com/mcp", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": PROTOCOL_VERSION,
-      // Headers must agree with the body so gateways can route without parsing it.
-      "mcp-method": "tools/call",
-      "mcp-name": name,
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id,
-      method: "tools/call",
-      params: {
-        name,
-        arguments: args,
-        // No handshake in 2026-07-28: every request says who is calling.
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      },
-    }),
-  });
-  const text = await res.text();
-  // The reply may be plain JSON or one SSE "data:" event; handle both.
-  const json = text.trimStart().startsWith("{")
-    ? text
-    : text
-        .split("\n")
-        .filter((l) => l.startsWith("data:"))
-        .map((l) => l.slice(5).trim())
-        .find((l) => l.startsWith("{"));
-  return { status: res.status, body: JSON.parse(json ?? "null") };
-}
-
 describe("notes under concurrency", () => {
   it("keeps each of 20 concurrent notes separate and readable by ID", async () => {
     const created = await Promise.all(
@@ -74,7 +34,7 @@ describe("notes under concurrency", () => {
     const list = await callTool("list_notes", { limit: 50 }, 200);
     const listed = (list.body.result.structuredContent.notes as { id: string }[]).map((n) => n.id);
     expect(listed.sort()).toEqual([...ids].sort());
-  }, 30_000);
+  });
 
   it("deletes a note and then reports it missing", async () => {
     const made = await callTool("create_note", { title: "Temp", body: "Delete me" }, 1);

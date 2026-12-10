@@ -100,7 +100,9 @@ export function registerTools(server: McpServer): void {
       const nextCursor = page.list_complete ? undefined : page.cursor;
       const text =
         notes.length === 0
-          ? "No notes yet."
+          ? cursor
+            ? "No notes found after that cursor. Call list_notes without a cursor to start from the first page."
+            : "No notes yet."
           : `${notes.length} note(s)${nextCursor ? " (more available, pass nextCursor as cursor)" : ""}:\n` +
             notes.map((n) => `- ${n.id} [${n.category}] ${n.title}`).join("\n");
       return {

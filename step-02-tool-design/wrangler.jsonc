@@ -11,6 +11,6 @@
   // then replace the placeholder with the id it prints. Local dev and tests use
   // a local copy and ignore the id; only a deploy needs the real one.
   "kv_namespaces": [
-    { "binding": "NOTES", "id": "REPLACE_WITH_NAMESPACE_ID" }
+    { "binding": "NOTES", "id": "7d00f78decd84e7eb24daea2b17c8076" }
   ]
 }
