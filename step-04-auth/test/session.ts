@@ -77,7 +77,11 @@ export async function addMember(userId: string, orgId: string, role: "admin" | "
     .run();
 }
 
-export async function getToken(account: Account, chooseOrgId?: string): Promise<string> {
+export async function getToken(
+  account: Account,
+  chooseOrgId?: string,
+  scope = "openid notes:read notes:write",
+): Promise<string> {
   const reg = await postJson("/api/auth/oauth2/register", {
     client_name: "Test client",
     application_type: "native", // native apps may use a loopback http redirect
@@ -85,7 +89,7 @@ export async function getToken(account: Account, chooseOrgId?: string): Promise<
     token_endpoint_auth_method: "none",
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
-    scope: "openid notes:read notes:write",
+    scope: "openid notes:read notes:write", // the client may ask for any of these
   });
   if (!reg.ok) throw new Error(`register failed: ${reg.status} ${await reg.text()}`);
   const { client_id } = (await reg.json()) as { client_id: string };
@@ -96,7 +100,7 @@ export async function getToken(account: Account, chooseOrgId?: string): Promise<
     client_id,
     redirect_uri: REDIRECT,
     response_type: "code",
-    scope: "openid notes:read notes:write",
+    scope, // what THIS connection asks for
     code_challenge: challenge,
     code_challenge_method: "S256",
     state: "xyz",

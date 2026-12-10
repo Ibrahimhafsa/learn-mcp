@@ -16,6 +16,10 @@ const URI_PREFIX = "note://";
 export function registerResources(server: McpServer, principal: Principal | undefined): void {
   const prefix = () => {
     if (!principal) throw new Error("This request is not signed in.");
+    // Resources are read-only, so notes:read is enough.
+    if (!principal.scopes.includes("notes:read")) {
+      throw new Error("403 Forbidden: this connection was not given the 'notes:read' permission.");
+    }
     return noteKeyPrefix(principal);
   };
   server.registerResource(

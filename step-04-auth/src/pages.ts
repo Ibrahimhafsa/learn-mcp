@@ -13,7 +13,7 @@ const STYLE = `
   input[type=text],input[type=email],input[type=password]{width:100%;padding:.5rem;box-sizing:border-box}
   button{margin:1rem .5rem 0 0;padding:.5rem 1rem;font:inherit;cursor:pointer}
   .error{color:#b00020;min-height:1.5rem} .muted{color:#555;font-size:.9rem}
-  li{margin:.3rem 0} a,.link{color:#0b57d0;cursor:pointer;background:none;border:0;padding:0;font:inherit}
+  ul.plain{list-style:none;padding:0} li{margin:.3rem 0} a,.link{color:#0b57d0;cursor:pointer;background:none;border:0;padding:0;font:inherit}
 `;
 
 // Shared by every page: picks the signed parameters out of the address, sends
@@ -38,20 +38,38 @@ const COMMON = `
     if (!res.ok) throw new Error(data.message || data.error_description || data.error || 'Something went wrong.');
     return data;
   }
-  function go(data, fallback) {
-    if (data && data.url) location.href = data.url; else location.href = fallback;
+  // The address comes from our own server, but never navigate to a scheme that
+  // runs code. Custom app schemes (claude://...) and https are what clients use.
+  function go(data) {
+    if (!data || !data.url) return;
+    const target = new URL(data.url, location.origin);
+    if (/^(javascript|data|vbscript|file|blob):$/i.test(target.protocol)) throw new Error('Refusing to open that address.');
+    location.href = target.href;
   }
 `;
 
 function page(title: string, body: string, script: string): Response {
+  // A fresh random value per response: only the script and style tags that carry
+  // it may run, so injected markup could not execute even if one slipped in.
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>${STYLE}</style></head><body>${body}<script>${COMMON}${script}</script></body></html>`;
+<style nonce="${nonce}">${STYLE}</style></head><body>${body}<script nonce="${nonce}">${COMMON}${script}</script></body></html>`;
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",
       // Pages hold sign-in forms: never let another site frame them, and keep
       // the OAuth query out of Referer headers.
+      "content-security-policy": [
+        "default-src 'none'",
+        `script-src 'nonce-${nonce}'`,
+        `style-src 'nonce-${nonce}'`,
+        "connect-src 'self'", // the pages only talk to this server
+        "form-action 'self'",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+      ].join("; "),
+      "x-content-type-options": "nosniff",
       "x-frame-options": "DENY",
       "referrer-policy": "no-referrer",
       "cache-control": "no-store",
@@ -100,7 +118,7 @@ export function selectCompanyPage(): Response {
     "Choose a company",
     `<h1>Choose a company</h1>
 <p class="muted">This connection will only see this company's data. To use another company later, connect again.</p>
-<form id="f"><ul id="list" style="list-style:none;padding:0"></ul>
+<form id="f"><ul id="list" class="plain"></ul>
 <p class="error" id="err" role="alert"></p><button type="submit">Continue</button></form>`,
     `
   (async () => {
@@ -132,6 +150,7 @@ export function consentPage(): Response {
     "Allow access",
     `<h1>Allow access?</h1>
 <p><strong id="client">An application</strong> wants to use Stockroom as you, in <strong id="org">your company</strong>.</p>
+<p class="muted" id="where" hidden>After you allow, you will be sent to <strong id="host"></strong>. Only continue if you trust that address.</p>
 <p class="muted">It is asking to:</p><ul id="scopes"></ul>
 <p class="error" id="err" role="alert"></p>
 <button id="allow" type="button">Allow</button><button id="deny" type="button">Deny</button>`,
@@ -141,6 +160,11 @@ export function consentPage(): Response {
     offline_access: 'Stay connected until you disconnect it',
     'notes:read': 'Read your notes', 'notes:write': 'Create and delete your notes',
   };
+  try {
+    const back = new URL(params.get('redirect_uri') || '');
+    $('host').textContent = back.protocol === 'http:' || back.protocol === 'https:' ? back.host : back.protocol + '//';
+    $('where').hidden = false;
+  } catch (err) { /* no redirect address shown */ }
   for (const s of (params.get('scope') || '').split(' ').filter(Boolean)) {
     const li = document.createElement('li'); li.textContent = LABELS[s] || s; $('scopes').append(li);
   }

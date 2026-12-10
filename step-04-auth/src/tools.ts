@@ -94,6 +94,15 @@ function need(principal: Principal | undefined): Principal {
   return principal;
 }
 
+// A token only does what the person allowed when they connected. Reading needs
+// notes:read, changing needs notes:write.
+function missingScope(p: Principal | undefined, scope: "notes:read" | "notes:write") {
+  if (need(p).scopes.includes(scope)) return undefined;
+  return errorResult(
+    `403 Forbidden: this connection was not given the '${scope}' permission. Disconnect and connect again, and allow it.`,
+  );
+}
+
 const listMembersOutput = z.object({
   members: z.array(
     z.object({
@@ -117,6 +126,8 @@ export function registerTools(server: McpServer, principal: Principal | undefine
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
     async ({ limit, cursor }) => {
+      const denied = missingScope(principal, "notes:read");
+      if (denied) return denied;
       const page = await env.NOTES.list<NoteMeta>({ prefix: noteKeyPrefix(need(principal)), limit, cursor });
       const notes = page.keys.flatMap((k) => (k.metadata ? [k.metadata] : []));
       const nextCursor = page.list_complete ? undefined : page.cursor;
@@ -145,6 +156,8 @@ export function registerTools(server: McpServer, principal: Principal | undefine
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
     async ({ id }) => {
+      const denied = missingScope(principal, "notes:read");
+      if (denied) return denied;
       const note = await env.NOTES.get<z.infer<typeof noteFull>>(noteKeyPrefix(need(principal)) + id, "json");
       if (!note) return notFound(id);
       return {
@@ -166,6 +179,8 @@ export function registerTools(server: McpServer, principal: Principal | undefine
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async ({ title, body, category }) => {
+      const denied = missingScope(principal, "notes:write");
+      if (denied) return denied;
       const id = `note_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
       const meta: NoteMeta = { id, title, category, createdAt: new Date().toISOString() };
       await env.NOTES.put(noteKeyPrefix(need(principal)) + id, JSON.stringify({ ...meta, body }), { metadata: meta });
@@ -189,6 +204,8 @@ export function registerTools(server: McpServer, principal: Principal | undefine
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async ({ id }) => {
+      const denied = missingScope(principal, "notes:write");
+      if (denied) return denied;
       // KV deletes a missing key without complaint, so check first to give the
       // model a clear error instead of a false "deleted".
       const key = noteKeyPrefix(need(principal)) + id;
@@ -213,6 +230,8 @@ export function registerTools(server: McpServer, principal: Principal | undefine
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
     async () => {
+      const denied = missingScope(principal, "notes:read");
+      if (denied) return denied;
       const p = need(principal);
       // The role was looked up in the member table for this very request.
       if (p.role !== "admin") {

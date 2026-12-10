@@ -9,6 +9,8 @@ export interface Principal {
   userId: string;
   orgId: string;
   role: Role;
+  // What the person allowed this connection to do (the token's `scope`).
+  scopes: string[];
 }
 
 // The verified token claims we rely on. `sub` is the user, `org_id` the company
@@ -16,6 +18,7 @@ export interface Principal {
 export interface TokenClaims {
   sub?: unknown;
   org_id?: unknown;
+  scope?: unknown;
 }
 
 export type TenantResult =
@@ -35,7 +38,8 @@ export async function resolveTenant(db: D1Database, claims: TokenClaims): Promis
   if (!row) return { ok: false, reason: "not_a_member" };
   // Better Auth stores several roles comma-separated; this bootcamp has two.
   const role: Role = row.role.split(",").includes("admin") ? "admin" : "member";
-  return { ok: true, principal: { userId: claims.sub, orgId: claims.org_id, role } };
+  const scopes = typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [];
+  return { ok: true, principal: { userId: claims.sub, orgId: claims.org_id, role, scopes } };
 }
 
 export function principalToAuthInfo(token: string, clientId: string, p: Principal): AuthInfo {
@@ -45,7 +49,8 @@ export function principalToAuthInfo(token: string, clientId: string, p: Principa
 export function principalFrom(authInfo: AuthInfo | undefined): Principal | undefined {
   const e = authInfo?.extra;
   if (!e || typeof e.userId !== "string" || typeof e.orgId !== "string") return undefined;
-  return { userId: e.userId, orgId: e.orgId, role: e.role === "admin" ? "admin" : "member" };
+  const scopes = Array.isArray(e.scopes) ? e.scopes.filter((x): x is string => typeof x === "string") : [];
+  return { userId: e.userId, orgId: e.orgId, role: e.role === "admin" ? "admin" : "member", scopes };
 }
 
 // Every KV key starts with the company and user, built here and nowhere else,
