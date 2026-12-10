@@ -1,3 +1,5 @@
 # Copy to .dev.vars for local values. Never commit .dev.vars.
-# Step 04 has no secrets yet (no auth). This file exists so the habit starts now.
-# EXAMPLE_SECRET=replace-me
+# BETTER_AUTH_URL: the address this Worker is served from (the production URL once deployed).
+BETTER_AUTH_URL=http://localhost:8787
+# BETTER_AUTH_SECRET: generate your own, for example: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-with-a-random-string-of-32-or-more-characters

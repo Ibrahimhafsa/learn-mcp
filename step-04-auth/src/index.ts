@@ -1,4 +1,5 @@
 import { createMcpHandler } from "agents/mcp/server";
+import { createAuth } from "./auth";
 import { setNotifier } from "./notifier";
 import { createServer } from "./server";
 
@@ -9,5 +10,14 @@ const mcp = createMcpHandler(createServer);
 setNotifier(mcp.notify);
 
 export default {
-  fetch: mcp,
-} satisfies ExportedHandler;
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+    // Sign-in, OAuth endpoints and the discovery documents clients look for
+    // (/.well-known/oauth-protected-resource, oauth-authorization-server,
+    // openid-configuration) all belong to Better Auth.
+    if (pathname.startsWith("/api/auth/") || pathname.startsWith("/.well-known/")) {
+      return createAuth(env).handler(request);
+    }
+    return mcp(request, env, ctx);
+  },
+} satisfies ExportedHandler<Env>;

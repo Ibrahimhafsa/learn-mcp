@@ -6,6 +6,10 @@
   // ahead of UTC is rejected as "in the future".
   // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
   "compatibility_date": "2026-12-10",
+  // Better Auth imports "zod/v4", a second entry point into the same package.
+  // Bundled as well as "zod", it gives the Worker two copies of Zod, and one
+  // fails with "ZodLazy is not a constructor". Pointing it at "zod" keeps one copy.
+  "alias": { "zod/v4": "zod" },
   // This step's own KV namespace, never step 01's or a later step's. Create it
   // with: npx wrangler kv namespace create learn-mcp-step-04-notes
   // then replace the placeholder with the id it prints. Local dev and tests use
