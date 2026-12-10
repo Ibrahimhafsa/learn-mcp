@@ -12,5 +12,16 @@
   // a local copy and ignore the id; only a deploy needs the real one.
   "kv_namespaces": [
     { "binding": "NOTES", "id": "0bfa2615ab894beb871ab95d1f3d5936" }
+  ],
+  // This step's own D1 database, used only for sign-in data (users, sessions,
+  // companies, OAuth clients and tokens). Created with:
+  //   npx wrangler d1 create learn-mcp-step-04-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "cba229b3-bcf3-4d0e-9bec-b67a8e00e717",
+      "migrations_dir": "migrations"
+    }
   ]
 }
