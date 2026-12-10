@@ -10,6 +10,10 @@
   // Bundled as well as "zod", it gives the Worker two copies of Zod, and one
   // fails with "ZodLazy is not a constructor". Pointing it at "zod" keeps one copy.
   "alias": { "zod/v4": "zod" },
+  // The public address of the deployed Worker. Every OAuth address is built from
+  // it. Locally, .dev.vars overrides it with http://localhost:8787.
+  // BETTER_AUTH_SECRET is not here: set it with `wrangler secret put`.
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-04.hafsagenics381.workers.dev" },
   // This step's own KV namespace, never step 01's or a later step's. Create it
   // with: npx wrangler kv namespace create learn-mcp-step-04-notes
   // then replace the placeholder with the id it prints. Local dev and tests use
