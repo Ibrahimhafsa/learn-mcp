@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { resourcesChanged } from "./notifier";
+import { noteKeyPrefix, type Principal } from "./tenant";
 
 // Tool names, descriptions and schemas are prompts: the model reads them to
 // decide when to call a tool and what to pass, so they say what and when,
@@ -13,7 +14,6 @@ import { resourcesChanged } from "./notifier";
 
 const CATEGORIES = ["general", "customer", "supplier", "order"] as const;
 export const NOTE_ID = /^note_[a-f0-9]{12}$/;
-export const KEY_PREFIX = "note:";
 
 const noteId = z
   .string()
@@ -85,7 +85,27 @@ function notFound(id: string) {
   return errorResult(`No note has the ID '${id}'. Call list_notes to see the IDs that exist.`);
 }
 
-export function registerTools(server: McpServer): void {
+// The caller comes from the verified token (see src/tenant.ts), never from a
+// tool argument, so no input can name another person or company. The notes
+// below are stored under org:<orgId>:user:<userId>:note:<noteId>, so a note ID
+// that belongs to someone else simply does not exist for this caller.
+function need(principal: Principal | undefined): Principal {
+  if (!principal) throw new Error("This request is not signed in.");
+  return principal;
+}
+
+const listMembersOutput = z.object({
+  members: z.array(
+    z.object({
+      userId: z.string(),
+      name: z.string(),
+      email: z.string(),
+      role: z.enum(["admin", "member"]),
+    }),
+  ),
+});
+
+export function registerTools(server: McpServer, principal: Principal | undefined): void {
   server.registerTool(
     "list_notes",
     {
@@ -97,7 +117,7 @@ export function registerTools(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
     async ({ limit, cursor }) => {
-      const page = await env.NOTES.list<NoteMeta>({ prefix: KEY_PREFIX, limit, cursor });
+      const page = await env.NOTES.list<NoteMeta>({ prefix: noteKeyPrefix(need(principal)), limit, cursor });
       const notes = page.keys.flatMap((k) => (k.metadata ? [k.metadata] : []));
       const nextCursor = page.list_complete ? undefined : page.cursor;
       const text =
@@ -125,7 +145,7 @@ export function registerTools(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
     async ({ id }) => {
-      const note = await env.NOTES.get<z.infer<typeof noteFull>>(KEY_PREFIX + id, "json");
+      const note = await env.NOTES.get<z.infer<typeof noteFull>>(noteKeyPrefix(need(principal)) + id, "json");
       if (!note) return notFound(id);
       return {
         content: [{ type: "text", text: `${note.title} [${note.category}]\n\n${note.body}` }],
@@ -148,7 +168,7 @@ export function registerTools(server: McpServer): void {
     async ({ title, body, category }) => {
       const id = `note_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
       const meta: NoteMeta = { id, title, category, createdAt: new Date().toISOString() };
-      await env.NOTES.put(KEY_PREFIX + id, JSON.stringify({ ...meta, body }), { metadata: meta });
+      await env.NOTES.put(noteKeyPrefix(need(principal)) + id, JSON.stringify({ ...meta, body }), { metadata: meta });
       // The resource list changed: tell clients that have a subscriptions/listen stream open.
       resourcesChanged();
       return {
@@ -171,13 +191,52 @@ export function registerTools(server: McpServer): void {
     async ({ id }) => {
       // KV deletes a missing key without complaint, so check first to give the
       // model a clear error instead of a false "deleted".
-      const exists = await env.NOTES.get(KEY_PREFIX + id);
+      const key = noteKeyPrefix(need(principal)) + id;
+      const exists = await env.NOTES.get(key);
       if (exists === null) return notFound(id);
-      await env.NOTES.delete(KEY_PREFIX + id);
+      await env.NOTES.delete(key);
       resourcesChanged();
       return {
         content: [{ type: "text", text: `Deleted note ${id}.` }],
         structuredContent: { id, deleted: true as const },
+      };
+    },
+  );
+  server.registerTool(
+    "list_company_members",
+    {
+      title: "List company members",
+      description:
+        "Lists everyone in the caller's company with their role (admin or member). Only company admins may use it; a member gets a 403 Forbidden error. It always lists the company the user connected with, and cannot look at another company.",
+      inputSchema: z.object({}),
+      outputSchema: listMembersOutput,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    async () => {
+      const p = need(principal);
+      // The role was looked up in the member table for this very request.
+      if (p.role !== "admin") {
+        return errorResult(
+          "403 Forbidden: only company admins can list members. Ask an admin of your company.",
+        );
+      }
+      const rows = await env.AUTH_DB.prepare(
+        "SELECT u.id AS userId, u.name, u.email, m.role FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ? ORDER BY m.createdAt LIMIT 200",
+      )
+        .bind(p.orgId)
+        .all<{ userId: string; name: string; email: string; role: string }>();
+      const members = rows.results.map((r) => ({
+        ...r,
+        role: r.role.split(",").includes("admin") ? ("admin" as const) : ("member" as const),
+      }));
+      return {
+        content: [
+          {
+            type: "text",
+            text: `${members.length} member(s):\n` + members.map((m) => `- ${m.name} <${m.email}> (${m.role})`).join("\n"),
+          },
+        ],
+        structuredContent: { members },
       };
     },
   );

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { callTool } from "./call-tool";
-import { rpc } from "./rpc";
+import { rpc, useToken } from "./rpc";
+import { tokenFor } from "./session";
 
 // Calls the server the way a client does: create a note with the tool, then
 // find and read it as a resource.
@@ -9,6 +10,9 @@ async function createNote(title: string, body: string, id: number) {
   expect(r.body.error, JSON.stringify(r.body)).toBeUndefined();
   return r.body.result.structuredContent.id as string;
 }
+
+// Every request needs a real signed-in user, so each file signs one up first.
+beforeAll(async () => useToken(await tokenFor("resources@example.com")));
 
 describe("note resources", () => {
   it("resources/list shows a created note as note://{id}", async () => {

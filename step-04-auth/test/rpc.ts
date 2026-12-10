@@ -5,17 +5,26 @@ import { exports } from "cloudflare:workers";
 // and capabilities in _meta, and routing headers that match the body.
 const PROTOCOL_VERSION = "2026-07-28";
 
+// Every request needs a bearer token now. Tests pick who they are with useToken().
+let currentToken: string | undefined;
+export function useToken(token: string | undefined) {
+  currentToken = token;
+}
+export const getCurrentToken = () => currentToken;
+
 export async function rpc(
   method: string,
   params: Record<string, unknown>,
   id: number,
   name?: string,
+  token: string | undefined = currentToken,
 ) {
   const res = await exports.default.fetch("http://example.com/mcp", {
     method: "POST",
     headers: {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       "mcp-protocol-version": PROTOCOL_VERSION,
       "mcp-method": method,
       ...(name ? { "mcp-name": name } : {}),

@@ -1,14 +1,16 @@
 import { exports } from "cloudflare:workers";
+import { getCurrentToken } from "./rpc";
 
 // Sends one tools/call request to the Worker, the way a client would.
 const PROTOCOL_VERSION = "2026-07-28";
 
-export async function callTool(name: string, args: Record<string, unknown>, id: number) {
+export async function callTool(name: string, args: Record<string, unknown>, id: number, token: string | undefined = getCurrentToken()) {
   const res = await exports.default.fetch("http://example.com/mcp", {
     method: "POST",
     headers: {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       "mcp-protocol-version": PROTOCOL_VERSION,
       // Headers must agree with the body so gateways can route without parsing it.
       "mcp-method": "tools/call",

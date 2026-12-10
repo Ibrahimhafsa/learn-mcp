@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { callTool } from "./call-tool";
+import { useToken } from "./rpc";
+import { tokenFor } from "./session";
 
 // Every failure must reach the model as a tool result with isError: true and
 // text it can act on, never as a thrown error or a bare protocol failure that
@@ -10,6 +12,9 @@ function expectRecoverable(r: Awaited<ReturnType<typeof callTool>>, mentions: Re
   expect(r.body.result.isError, JSON.stringify(r.body)).toBe(true);
   expect(r.body.result.content[0].text).toMatch(mentions);
 }
+
+// Every request needs a real signed-in user, so each file signs one up first.
+beforeAll(async () => useToken(await tokenFor("errors@example.com")));
 
 describe("recoverable errors", () => {
   it("get_note: a missing note says to call list_notes", async () => {

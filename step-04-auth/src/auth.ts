@@ -52,6 +52,33 @@ export function createAuth(env: Env) {
         // metadata document register itself. CIMD (below) is the preferred way.
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
+        // After sign-in, and before consent, a person with more than one company
+        // picks which one this connection is for. Consent is stored per company,
+        // so allowing Claude for one company says nothing about another.
+        postLogin: {
+          page: "/select-company",
+          consentReferenceId: ({ session }) => {
+            const orgId = (session as { activeOrganizationId?: string | null }).activeOrganizationId;
+            if (!orgId) throw new Error("Choose a company before connecting.");
+            return orgId;
+          },
+          shouldRedirect: async ({ session, isContinuation }) => {
+            const rows = await env.AUTH_DB.prepare(
+              "SELECT organizationId FROM member WHERE userId = ?",
+            )
+              .bind(session.userId)
+              .all<{ organizationId: string }>();
+            const active = (session as { activeOrganizationId?: string | null }).activeOrganizationId;
+            // Coming back from the picker: only go on if the chosen company is
+            // one this person belongs to.
+            if (isContinuation) return !rows.results.some((r) => r.organizationId === active);
+            return rows.results.length > 1;
+          },
+        },
+        // The company the person chose goes INTO the access token as org_id.
+        // The MCP server trusts it because the token is signed; no tool argument
+        // can change it. (The user ID is the standard `sub` claim.)
+        customAccessTokenClaims: ({ referenceId }) => ({ org_id: referenceId }),
       }),
 
       // Client ID Metadata Documents: a client's client_id is an https URL that

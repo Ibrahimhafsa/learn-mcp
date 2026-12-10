@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { rpc } from "./rpc";
+import { beforeAll, describe, expect, it } from "vitest";
+import { rpc, useToken } from "./rpc";
+import { tokenFor } from "./session";
+
+// Every request needs a real signed-in user, so each file signs one up first.
+beforeAll(async () => useToken(await tokenFor("prompts@example.com")));
 
 describe("summarize_notes prompt", () => {
   it("prompts/list offers summarize_notes with an optional tag", async () => {

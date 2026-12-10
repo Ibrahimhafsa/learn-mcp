@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { callTool } from "./call-tool";
+import { useToken } from "./rpc";
+import { tokenFor } from "./session";
 
 // Stateless-server check: 20 requests in flight at once, each creating a note
 // with its own title. Every note must come back with its own text from KV, and
 // all 20 must be listed. If a reply carried another request's data, or notes
 // were kept in the Worker's memory, this would fail.
+// Every request needs a real signed-in user, so each file signs one up first.
+beforeAll(async () => useToken(await tokenFor("concurrency@example.com")));
+
 describe("notes under concurrency", () => {
   it("keeps each of 20 concurrent notes separate and readable by ID", async () => {
     const created = await Promise.all(
