@@ -3,3 +3,8 @@ node_modules/
 dist/
 .dev.vars
 worker-configuration.d.ts
+
+# Neon connection strings: never commit these (also covered by the repo root .gitignore)
+.env
+.env.migrate
+.env.test
