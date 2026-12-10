@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { resourcesChanged } from "./notifier";
 
 // Tool names, descriptions and schemas are prompts: the model reads them to
 // decide when to call a tool and what to pass, so they say what and when,
@@ -11,8 +12,8 @@ import { z } from "zod";
 // module-level Map would be empty on the next call, or different in each copy.
 
 const CATEGORIES = ["general", "customer", "supplier", "order"] as const;
-const NOTE_ID = /^note_[a-f0-9]{12}$/;
-const KEY_PREFIX = "note:";
+export const NOTE_ID = /^note_[a-f0-9]{12}$/;
+export const KEY_PREFIX = "note:";
 
 const noteId = z
   .string()
@@ -72,7 +73,8 @@ const deleteNoteOutput = z.object({ id: z.string(), deleted: z.literal(true) });
 
 // KV list() hands back this metadata with each key, so list_notes does not
 // have to read every note's full text.
-type NoteMeta = z.infer<typeof noteSummary>;
+export type NoteMeta = z.infer<typeof noteSummary>;
+export type Note = z.infer<typeof noteFull>;
 
 function errorResult(text: string) {
   // isError tells the model the call failed; the text says how to recover.
@@ -147,6 +149,8 @@ export function registerTools(server: McpServer): void {
       const id = `note_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
       const meta: NoteMeta = { id, title, category, createdAt: new Date().toISOString() };
       await env.NOTES.put(KEY_PREFIX + id, JSON.stringify({ ...meta, body }), { metadata: meta });
+      // The resource list changed: tell clients that have a subscriptions/listen stream open.
+      resourcesChanged();
       return {
         content: [{ type: "text", text: `Created note ${id}: ${title}` }],
         structuredContent: { id, title, category },
@@ -170,6 +174,7 @@ export function registerTools(server: McpServer): void {
       const exists = await env.NOTES.get(KEY_PREFIX + id);
       if (exists === null) return notFound(id);
       await env.NOTES.delete(KEY_PREFIX + id);
+      resourcesChanged();
       return {
         content: [{ type: "text", text: `Deleted note ${id}.` }],
         structuredContent: { id, deleted: true as const },
