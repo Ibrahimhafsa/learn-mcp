@@ -8,3 +8,4 @@ worker-configuration.d.ts
 .env
 .env.migrate
 .env.test
+.database-url.txt

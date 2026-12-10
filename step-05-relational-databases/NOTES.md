@@ -4,7 +4,7 @@
 
 Defence video: (link to come)
 
-## What was built so far
+## What was built
 
 Neon Postgres is now the business database. D1 stays for sign-in only. The sales data lives in Neon, and every row belongs to one company (`org_id`).
 
@@ -15,9 +15,11 @@ Neon Postgres is now the business database. D1 stays for sign-in only. The sales
 | Sample data (a made-up year, 2025) | `db/sample-sales.ts` |
 | Seed script, per company | `db/seed.ts` and `db/seed-lib.ts` (`npm run db:seed -- dev --org <orgId>`) |
 | Look around with SQL | `db/sql.ts` (`npm run db:sql -- dev "select ..."`) |
-| Tests on the real database | `test/db-schema.test.ts` |
+| Tests on the real database | `test/db-schema.test.ts`, `test/tools.test.ts` |
+| The three tools | `src/tools.ts`, with the fixed SQL in `src/questions.ts` and `src/schema.ts` |
+| One database connection per request | `src/db.ts`, closed with `ctx.waitUntil` in `src/index.ts` |
 
-Connection strings are in git-ignored files only: `.dev.vars` (local Worker), `.env.migrate` (owner role, for migrations and the seed) and `.env.test` (tests). Everything so far ran on the `step-05-dev` branch.
+Connection strings are in git-ignored files only: `.dev.vars` (local Worker), `.env.migrate` (owner role, for migrations and the seed) and `.env.test` (tests). Experiments and tests ran on the `step-05-dev` branch. The `step-05` branch (the one that is graded) got the same four migrations, with `stockroom_reader` created first, and its seed runs after sign-up, because a company ID only exists once someone signs up. The Worker's `DATABASE_URL` is a Wrangler secret holding the `stockroom_reader` string for `step-05`. The notes tools, the `note://` resources, the `summarize_notes` prompt and the KV namespace are gone, and the scope is now `sales:read`.
 
 ## Tables, rows and keys, using our own tables
 
@@ -154,6 +156,27 @@ The fix:
 - **Migration 0001 starts with a guard.** It stops the whole run if `stockroom_reader` is missing, or has any of those powers, or belongs to another role. I checked it by pointing the same guard at the old console role, and it refused it.
 - A test (`the app role can only read`) checks the role's properties and that it cannot insert, update, delete, truncate, create or read the migration table.
 - To create the role on another branch (the password is yours to choose, and it never goes in a file in git): `CREATE ROLE stockroom_reader LOGIN PASSWORD '...' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;`
+
+## The three tools
+
+All three only read. Each one is scoped to the company in the verified token: no tool has a company, user, table or SQL input, and the model never sends SQL. It picks a named question and passes values (a year, a limit) as parameters. Every tool is marked `readOnlyHint: true`, needs the `sales:read` scope, and gives a calm error if the database fails (the raw error is only logged). A fresh `pg` connection is opened for each request, with an error listener that ignores the harmless error after `end()`, and closed with `ctx.waitUntil`.
+
+| Tool | Use it when | What it returns |
+| --- | --- | --- |
+| `describe_schema` | The user asks what data exists, how tables relate, or why the design looks as it does | Each table with its columns, primary key, foreign keys, unique and check rules, and how many rows *your* company has in it. `design` can be `all`, `normalized` or `staging` |
+| `answer_business_question` | Any sales, revenue, customer or product question that one of ten named questions covers | Rows for `monthly_revenue`, `top_products`, `best_customers`, `revenue_by_category`, `revenue_by_city`, `average_order_value`, `orders_per_customer`, `new_customers_by_month`, `slowest_products` or `repeat_customers`. `year` is optional and `limit` is 1 to 50 |
+| `compare_designs` | The user asks why the spreadsheet gave wrong numbers, or what normalizing fixed | The same question asked of `staging.flat_sales` and of the normalized tables, the revenue the flat design is missing, the groups where they differ, rows with several products in one cell, customers with two cities, and plain explanations |
+
+`list_company_members` is kept from step 04 (admins only).
+
+## Test results
+
+`npm run typecheck` is clean and `npm test` passes: **67 tests in 5 files**, all against the real Neon `step-05-dev` branch (no mocks), with the app-role connection under test and the owner role used only for fixtures.
+
+- `db-schema.test.ts` (12): seed counts and repeatability, revenue against an independent JavaScript sum, one city per customer, the copied price, two-company isolation, a cross-company foreign key refused, NOT NULL / CHECK / UNIQUE, and the role can read but cannot write, create or read the migration table.
+- `tools.test.ts` (17): every tool is read-only with no company or SQL input, the notes tools are gone, schema row counts, all ten questions return rows, totals equal the independent sum (10,665,670), limit and year bounds, bad input and injected SQL refused, `compare_designs` shows the missing revenue and the two-city customer, and **company B gets empty answers from every tool while company A has data**, even when an `org_id` is typed into the arguments.
+- `token.test.ts` and `access.test.ts`: no token is 401, forged tokens are refused, a connection without `sales:read` gets 403 on every tool, members cannot call the admin tool, and a demoted admin is refused on the next call.
+- `oauth-network.test.ts`: the redirect and 304 rules for the client metadata fetcher.
 
 ## Reflection
 
