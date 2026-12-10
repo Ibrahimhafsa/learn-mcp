@@ -83,8 +83,6 @@ Run these from inside `step-03-resources-and-prompts`:
 
 ## Testing in clients
 
-## Testing in clients
-
 - **claude.ai:** the tools work (`claude.png`: create_note was called for "Log a call: Bilal at Sukkur Traders..."). claude.ai's "+" menu shows only an on/off toggle for a custom connector, with no way to attach its resources or run its prompts (`claude-menu.png`).
 - **MCP Inspector:** the note resource reads correctly (`inspector-resource.png`) and the summarize_notes prompt returns its message with the customer tag (`inspector-prompt.png`).
 - **ChatGPT:** not tested, because custom MCP servers are not available on the ChatGPT Free plan.
