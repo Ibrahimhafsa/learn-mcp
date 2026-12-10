@@ -4,10 +4,11 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "isolatedModules": true,
+    "allowImportingTsExtensions": true, // db/ scripts run directly in Node, which needs ".ts" in imports
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["./worker-configuration.d.ts", "node"]
   },
-  "include": ["worker-configuration.d.ts", "src"]
+  "include": ["worker-configuration.d.ts", "src", "db"]
 }
