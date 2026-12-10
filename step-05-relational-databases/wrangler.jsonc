@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // Today's date in UTC when this step was created. A local date that is
+  // ahead of UTC is rejected as "in the future".
+  // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+  "compatibility_date": "2026-12-10",
+  // Better Auth imports "zod/v4", a second entry point into the same package.
+  // Bundled as well as "zod", it gives the Worker two copies of Zod, and one
+  // fails with "ZodLazy is not a constructor". Pointing it at "zod" keeps one copy.
+  "alias": { "zod/v4": "zod" },
+  // The public address of the deployed Worker. Every OAuth address is built from
+  // it. Locally, .dev.vars overrides it with http://localhost:8787.
+  // BETTER_AUTH_SECRET is not here: set it with `wrangler secret put`.
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-05.hafsagenics381.workers.dev" },
+  // This step's own KV namespace, never step 01's or a later step's. Create it
+  // with: npx wrangler kv namespace create learn-mcp-step-05-notes
+  // then replace the placeholder with the id it prints. Local dev and tests use
+  // a local copy and ignore the id; only a deploy needs the real one.
+  "kv_namespaces": [
+    { "binding": "NOTES", "id": "dd265970df1e41b2833b512ad76342be" }
+  ],
+  // This step's own D1 database, used only for sign-in data (users, sessions,
+  // companies, OAuth clients and tokens). Created with:
+  //   npx wrangler d1 create learn-mcp-step-05-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "ec57e765-373d-4f67-b92a-fb838fa37a35",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
