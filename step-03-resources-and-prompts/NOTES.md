@@ -1,6 +1,6 @@
 # Step 03 Notes
 
-**Live MCP URL:** *(paste your deployed URL here, e.g. https://learn-mcp-step-03.<your-subdomain>.workers.dev/mcp)*
+**Live MCP URL:** https://learn-mcp-step-03.hafsagenics381.workers.dev/mcp
 
 ## What I built
 
@@ -88,6 +88,6 @@ Run these from inside `step-03-resources-and-prompts`:
 
 ## Reflection
 
-- 
-- 
-- 
+- What I learned: I learned the difference between MCP tools, resources and prompts and how each one works.
+- What was hard: Understanding how resource update notifications work and their limitations was challenging.
+- What I'll learn next: I will learn how to build more advanced MCP features and make them work across different clients.
