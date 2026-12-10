@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local values. Never commit .dev.vars.
+# Step 03 has no secrets yet (no auth). This file exists so the habit starts now.
+# EXAMPLE_SECRET=replace-me

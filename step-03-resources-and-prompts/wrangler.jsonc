@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-03",
+  "main": "src/index.ts",
+  // Today's date in UTC when this step was created. A local date that is
+  // ahead of UTC is rejected as "in the future".
+  // No nodejs_compat flag: Node.js compatibility is on by default from 2026-08-04.
+  "compatibility_date": "2026-12-10",
+  // This step's own KV namespace, never step 01's or a later step's. Create it
+  // with: npx wrangler kv namespace create learn-mcp-step-03-notes
+  // then replace the placeholder with the id it prints. Local dev and tests use
+  // a local copy and ignore the id; only a deploy needs the real one.
+  "kv_namespaces": [
+    { "binding": "NOTES", "id": "c6345ccf71da4b27a44c6ef0e4a3b8a5" }
+  ]
+}
