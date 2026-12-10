@@ -55,12 +55,12 @@ const listNotesOutput = z.object({
 const getNoteInput = z.object({ id: noteId });
 
 const createNoteInput = z.object({
-  title: z.string().trim().min(1).max(100).describe("A short title, up to 100 characters."),
+  title: z.string().trim().min(1).max(100).describe("A short title, up to 100 characters, such as 'Call with Ali, Karachi Foods'."),
   body: z.string().trim().min(1).max(2000).describe("The note text, up to 2000 characters."),
   category: category
     .default("general")
     .describe(
-      "What the note is about: 'customer', 'supplier' or 'order' when it clearly belongs to one, otherwise 'general'. Defaults to 'general'.",
+      "What the note is about: 'customer' for a customer or contact at one (like Ali at Karachi Foods), 'supplier' for a supplier, 'order' for a specific order, otherwise 'general'. Defaults to 'general'.",
     ),
 });
 
@@ -137,7 +137,7 @@ export function registerTools(server: McpServer): void {
     {
       title: "Create a note",
       description:
-        "Saves a new note and returns its ID. Use it when the user asks to remember, jot down or save something. It always makes a new note; it cannot edit an existing one, and calling it twice with the same text saves two notes.",
+        "Saves a note on a Stockroom account (a customer, a supplier or an order) and returns its ID. It fits requests like 'remember that I called Ali at Karachi Foods and he wants a price list on Friday', 'note down', 'log a call' or 'save this' about a customer, supplier or order. The note is stored in Stockroom, so it can be listed with list_notes and read with get_note later, from any conversation. It always makes a new note; it cannot edit an existing one, and calling it twice with the same text saves two notes.",
       inputSchema: createNoteInput,
       outputSchema: createNoteOutput,
       // Adds data but removes none; not idempotent, because each call adds a note.
